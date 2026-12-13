@@ -7,8 +7,11 @@ import type { ProxyConfig } from "./types.ts";
 
 export const MARKER_BEGIN = "# --- codex-proxy:begin ---";
 export const MARKER_END = "# --- codex-proxy:end ---";
+export const PROVIDER_MARKER_BEGIN = "# --- codex-proxy-provider:begin ---";
+export const PROVIDER_MARKER_END = "# --- codex-proxy-provider:end ---";
+export const PROXY_PROVIDER_ID = "codex_proxy";
 
-const MANAGED_KEYS = new Set(["model", "model_catalog_json", "openai_base_url"]);
+const MANAGED_KEYS = new Set(["model_provider", "model", "model_catalog_json", "openai_base_url"]);
 
 export type WireState = {
   previous: Record<string, string | undefined>;
@@ -41,14 +44,19 @@ function splitToml(source: string): { root: string; rest: string } {
   };
 }
 
-function stripMarkedBlock(source: string): string {
-  const begin = source.indexOf(MARKER_BEGIN);
-  const end = source.indexOf(MARKER_END);
+function stripBlock(source: string, markerBegin: string, markerEnd: string): string {
+  const begin = source.indexOf(markerBegin);
+  const end = source.indexOf(markerEnd);
   if (begin === -1 || end === -1 || end < begin) return source;
-  const after = end + MARKER_END.length;
+  const after = end + markerEnd.length;
   const before = source.slice(0, begin).replace(/\n+$/, "\n");
   const tail = source.slice(after).replace(/^\n+/, "\n");
   return `${before}${tail}`.replace(/^\n+/, "").replace(/\n+$/, "\n");
+}
+
+function stripMarkedBlock(source: string): string {
+  const withoutRoot = stripBlock(source, MARKER_BEGIN, MARKER_END);
+  return stripBlock(withoutRoot, PROVIDER_MARKER_BEGIN, PROVIDER_MARKER_END);
 }
 
 function quoteToml(value: string): string {
@@ -112,20 +120,35 @@ export function wireCodex(paths: Paths, config: ProxyConfig): WireResult {
   const baseUrl = proxyBaseUrl(config.listen);
   const model = defaultSlug(config);
   const existing = fs.existsSync(paths.codexConfig) ? fs.readFileSync(paths.codexConfig, "utf8") : "";
+  const alreadyWired = existing.includes(MARKER_BEGIN);
+  const priorState = alreadyWired ? loadWireState(paths.wireState) : undefined;
   const stripped = stripMarkedBlock(existing);
   const { root, rest } = splitToml(stripped);
-  const previous = extractManagedKeys(root);
+  const previous = priorState?.previous ?? extractManagedKeys(root);
   const cleanedRoot = dropManagedKeys(root).trimEnd();
 
   const block = [
     MARKER_BEGIN,
+    `model_provider = ${quoteToml(PROXY_PROVIDER_ID)}`,
     `model = ${quoteToml(model)}`,
     `model_catalog_json = ${quoteToml(toPosixPath(paths.catalog))}`,
     `openai_base_url = ${quoteToml(baseUrl)}`,
     MARKER_END,
   ].join("\n");
 
-  const next = [block, cleanedRoot, rest].filter((part) => part && part.trim().length > 0).join("\n\n");
+  const providerBlock = [
+    PROVIDER_MARKER_BEGIN,
+    `[model_providers.${PROXY_PROVIDER_ID}]`,
+    `name = "codex-proxy"`,
+    `base_url = ${quoteToml(baseUrl)}`,
+    `wire_api = "responses"`,
+    `requires_openai_auth = false`,
+    PROVIDER_MARKER_END,
+  ].join("\n");
+
+  const next = [block, cleanedRoot, rest.trimEnd(), providerBlock]
+    .filter((part) => part && part.trim().length > 0)
+    .join("\n\n");
   fs.mkdirSync(paths.codexHome, { recursive: true });
   writeFileAtomic(paths.codexConfig, next.endsWith("\n") ? next : `${next}\n`);
   writeFileAtomic(

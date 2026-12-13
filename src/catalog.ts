@@ -68,6 +68,16 @@ export function catalogEntry(
     input_modalities: ["text", "image"],
     available_in_plans: PLANS,
     base_instructions: "",
+    effective_context_window_percent: 95,
+    additional_speed_tiers: [],
+    experimental_supported_tools: [],
+    service_tiers: [],
+    supports_image_detail_original: false,
+    supports_parallel_tool_calls: false,
+    truncation_policy: {
+      mode: "bytes",
+      limit: 10000,
+    },
   };
 }
 

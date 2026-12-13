@@ -76,11 +76,25 @@ describe("wireCodex", () => {
     expect(restored).not.toContain("openai_base_url");
   });
 
-  test("is idempotent when wired twice", () => {
+  test("is idempotent when wired twice and preserves previous model_provider", () => {
     const paths = tempPaths();
+    fs.mkdirSync(paths.codexHome, { recursive: true });
+    fs.writeFileSync(
+      paths.codexConfig,
+      ['model_provider = "custom"', 'model = "glm-5.3"', "", "[model_providers.custom]", 'base_url = "http://127.0.0.1:3065/v1"', ""].join("\n"),
+    );
     wireCodex(paths, config);
     wireCodex(paths, config);
     const text = fs.readFileSync(paths.codexConfig, "utf8");
     expect(text.split(MARKER_BEGIN).length).toBe(2);
+    expect(text).toContain('model_provider = "codex_proxy"');
+    expect(text).toContain("[model_providers.codex_proxy]");
+    expect(text).toContain("requires_openai_auth = false");
+
+    unwireCodex(paths);
+    const restored = fs.readFileSync(paths.codexConfig, "utf8");
+    expect(restored).toContain('model_provider = "custom"');
+    expect(restored).toContain('model = "glm-5.3"');
+    expect(restored).not.toContain("[model_providers.codex_proxy]");
   });
 });

@@ -85,8 +85,8 @@ function parseHeaders(raw: unknown, label: string): Record<string, string> | und
 }
 
 function parseProvider(id: string, raw: unknown): ProviderConfig {
-  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) {
-    throw new Error(`Provider id '${id}' must match [a-z0-9][a-z0-9_-]{0,63}`);
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) {
+    throw new Error(`Provider id '${id}' must match [A-Za-z0-9][A-Za-z0-9_-]{0,63}`);
   }
   const rec = asRecord(raw, `providers.${id}`);
   const adapter = optionalString(rec.adapter, `providers.${id}.adapter`);
