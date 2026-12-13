@@ -126,6 +126,25 @@ async function upstreamErrorText(response: Response): Promise<string> {
   }
 }
 
+function applyProviderFilters(parsed: ParsedRequest, provider: ResolvedProvider): ParsedRequest {
+  if (provider.forwardInstructions || !parsed.instructions) return parsed;
+  const first = parsed.messages[0];
+  const isInstructionsMessage =
+    first?.role === "system" &&
+    first.content.length === 1 &&
+    first.content[0]?.type === "text" &&
+    first.content[0].text === parsed.instructions;
+  const messages = isInstructionsMessage ? parsed.messages.slice(1) : parsed.messages;
+  const raw = { ...parsed.raw };
+  delete raw.instructions;
+  return {
+    ...parsed,
+    instructions: undefined,
+    messages,
+    raw,
+  };
+}
+
 function prepareParsed(parsed: ParsedRequest): ParsedRequest {
   if (!parsed.compactionV2) return parsed;
   return {
@@ -232,8 +251,9 @@ export function createHandler(
       const abort = request.signal;
       try {
         const body = await readJson(request);
-        const parsed = prepareParsed(parseResponsesRequest(body));
-        const provider = routeModel(parsed.model, config);
+        const rawParsed = prepareParsed(parseResponsesRequest(body));
+        const provider = routeModel(rawParsed.model, config);
+        const parsed = applyProviderFilters(rawParsed, provider);
         if (!provider.apiKey && provider.adapter !== "openai-chat") {
           return json(
             errorPayload(

@@ -97,4 +97,73 @@ describe("createHandler", () => {
     );
     expect(response.status).toBe(404);
   });
+
+  test("filters top-level instructions per model while preserving developer input and tools", async () => {
+    const filteredConfig = parseConfig({
+      listen: "127.0.0.1:18789",
+      defaultProvider: "logicc",
+      providers: {
+        logicc: {
+          adapter: "openai-chat",
+          baseUrl: "http://127.0.0.1:3427/v1",
+          apiKey: "k",
+          forwardInstructionsFor: ["gpt-*"],
+          models: [{ id: "gpt-6.2-sol" }, { id: "claude-5.5-opus" }],
+        },
+        AWS: {
+          adapter: "openai-chat",
+          baseUrl: "http://127.0.0.1:3426/v1",
+          apiKey: "k",
+          forwardInstructions: false,
+          models: [{ id: "smart" }],
+        },
+      },
+    });
+
+    const seen: Record<string, { messages: Array<{ role: string; content: string }>; tools?: unknown[] }> = {};
+    const handler = createHandler(filteredConfig, {
+      fetch: async (_input, init) => {
+        const parsed = JSON.parse(String(init?.body)) as {
+          model: string;
+          messages: Array<{ role: string; content: string }>;
+          tools?: unknown[];
+        };
+        seen[parsed.model] = { messages: parsed.messages, tools: parsed.tools };
+        return chatSse("ok");
+      },
+    });
+
+    const payload = (model: string) =>
+      JSON.stringify({
+        model,
+        instructions: "CUSTOM_GPT_INSTRUCTIONS",
+        input: [
+          { type: "message", role: "developer", content: [{ type: "input_text", text: "DEV_CTX" }] },
+          { type: "message", role: "user", content: [{ type: "input_text", text: "hello" }] },
+        ],
+        tools: [{ type: "function", name: "ping", parameters: { type: "object", properties: {} } }],
+        stream: true,
+      });
+
+    for (const slug of ["logicc/gpt-6.2-sol", "logicc/claude-5.5-opus", "AWS/smart"]) {
+      const res = await handler(
+        new Request("http://127.0.0.1/v1/responses", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: payload(slug),
+        }),
+      );
+      expect(res.status).toBe(200);
+      await res.text();
+    }
+
+    expect(seen["gpt-6.2-sol"]?.messages.map((m) => m.content)).toEqual([
+      "CUSTOM_GPT_INSTRUCTIONS",
+      "DEV_CTX",
+      "hello",
+    ]);
+    expect(seen["claude-5.5-opus"]?.messages.map((m) => m.content)).toEqual(["DEV_CTX", "hello"]);
+    expect(seen["claude-5.5-opus"]?.tools?.length).toBe(1);
+    expect(seen["smart"]?.messages.map((m) => m.content)).toEqual(["DEV_CTX", "hello"]);
+  });
 });

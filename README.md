@@ -119,23 +119,70 @@ Routing:
 - A unique bare id such as `grok-4` also matches
 - `defaultModel` is what gets written into Codex as `model = "..."` on `start` / `wire`
 
-Keys: `apiKey` may be a literal, `${ENV}`, or `$ENV`. `apiKeyEnv` names the environment variable directly.
+Keys: `apiKey` may be a literal, `${ENV}`, or `$ENV`. `apiKeyEnv` names the environment variable directly. Provider IDs match `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` (uppercase prefixes such as `AWS` are supported).
+
+### Per-model `instructions` filtering
+
+If you use a global `model_instructions_file` in Codex `config.toml` that only applies to certain models (for example GPT models) and causes other models (such as Claude or Gemini) to refuse or return empty output, you can filter top-level `instructions` at the proxy layer without changing `config.toml` when switching models:
+
+- `providers.<id>.forwardInstructions`: `boolean` — enable or disable forwarding top-level `instructions` for all models under the provider (default `true`).
+- `providers.<id>.forwardInstructionsFor`: `string[]` — glob allowlist (case-insensitive, supports `*`, matched against both `model.id` and `provider/model`). Matching models forward `instructions`; non-matching models strip only the top-level `instructions` system message while preserving all developer context, history, and tool definitions.
+- `providers.<id>.models[].forwardInstructions`: `boolean` — per-model override (highest priority).
+
+Example:
+
+```json
+{
+  "providers": {
+    "logicc": {
+      "adapter": "openai-chat",
+      "baseUrl": "http://127.0.0.1:3427/v1",
+      "apiKey": "${LOGICC_API_KEY}",
+      "forwardInstructionsFor": ["gpt-*"],
+      "models": [
+        { "id": "gpt-6.2-sol", "displayName": "[logicc] GPT-6.2 Sol", "reasoning": true },
+        { "id": "claude-5.5-opus", "displayName": "[logicc] Claude 5.5 Opus", "reasoning": true }
+      ]
+    },
+    "AWS": {
+      "adapter": "openai-chat",
+      "baseUrl": "http://127.0.0.1:3426/v1",
+      "apiKey": "${AWS_API_KEY}",
+      "forwardInstructions": false,
+      "models": [
+        { "id": "smart", "displayName": "[AWS] Quick Smart (Opus)", "reasoning": true }
+      ]
+    }
+  }
+}
+```
 
 ## Codex integration
 
-`start` and `wire` edit `$CODEX_HOME/config.toml` (Windows: `%USERPROFILE%\.codex\config.toml`) with a marked block that always sits **before** the first `[table]`:
+`start` and `wire` edit `$CODEX_HOME/config.toml` (Windows: `%USERPROFILE%\.codex\config.toml`) with a marked root block **before** the first `[table]` and a marked `[model_providers.codex_proxy]` table at the end (`requires_openai_auth = false`, so Codex works without an OpenAI login):
 
 ```toml
 # --- codex-proxy:begin ---
+model_provider = "codex_proxy"
 model = "openrouter/anthropic/claude-sonnet-4.6"
 model_catalog_json = "C:/Users/you/.codex-proxy/catalog.json"
 openai_base_url = "http://127.0.0.1:18789/v1"
 # --- codex-proxy:end ---
 ```
 
-The catalog entries set `visibility: "list"`, `supported_in_api: true`, `prefer_websockets: false`, `use_responses_lite: false`, and `tool_mode: "code_mode_only"` so Desktop can show them and still run local `exec` / `apply_patch` tools. Hosted OpenAI tools (`web_search`, `image_gen`) are dropped for routed models.
+```toml
+# --- codex-proxy-provider:begin ---
+[model_providers.codex_proxy]
+name = "codex-proxy"
+base_url = "http://127.0.0.1:18789/v1"
+wire_api = "responses"
+requires_openai_auth = false
+# --- codex-proxy-provider:end ---
+```
 
-`unwire` / `stop` delete that block and put back any previous `model` you had.
+The catalog entries include `visibility: "list"`, `supported_in_api: true`, `prefer_websockets: false`, `use_responses_lite: false`, `tool_mode: "code_mode_only"`, and newer Codex Desktop schema fields (`truncation_policy`, `effective_context_window_percent`, etc.) so Desktop can list and run local `exec` / `apply_patch` tools. Hosted OpenAI tools (`web_search`, `image_gen`) are dropped for routed models.
+
+`unwire` / `stop` delete both blocks and restore any previous `model_provider`, `model`, `model_catalog_json`, and `openai_base_url` values you had.
 
 Codex Desktop caches the catalog in the running `app-server`. A full quit/relaunch is required after every wire.
 

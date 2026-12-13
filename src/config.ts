@@ -46,6 +46,23 @@ function optionalNumber(value: unknown, label: string): number | undefined {
   return value;
 }
 
+function optionalBoolean(value: unknown, label: string): boolean | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw new Error(`${label} must be a boolean`);
+  return value;
+}
+
+function optionalStringArray(value: unknown, label: string): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array of strings`);
+  return value.map((item, i) => {
+    if (typeof item !== "string" || !item.trim()) {
+      throw new Error(`${label}[${i}] must be a non-empty string`);
+    }
+    return item.trim();
+  });
+}
+
 function parseModel(raw: unknown, index: number): ModelConfig {
   if (typeof raw === "string") {
     const id = raw.trim();
@@ -70,6 +87,7 @@ function parseModel(raw: unknown, index: number): ModelConfig {
     contextWindow: optionalNumber(rec.contextWindow, `models[${index}].contextWindow`),
     reasoning: typeof rec.reasoning === "boolean" ? rec.reasoning : undefined,
     reasoningLevels,
+    forwardInstructions: optionalBoolean(rec.forwardInstructions, `models[${index}].forwardInstructions`),
   };
 }
 
@@ -116,6 +134,11 @@ function parseProvider(id: string, raw: unknown): ProviderConfig {
     headers: parseHeaders(rec.headers, `providers.${id}.headers`),
     models: rec.models.map((model, index) => parseModel(model, index)),
     defaultModel: optionalString(rec.defaultModel, `providers.${id}.defaultModel`),
+    forwardInstructions: optionalBoolean(rec.forwardInstructions, `providers.${id}.forwardInstructions`),
+    forwardInstructionsFor: optionalStringArray(
+      rec.forwardInstructionsFor,
+      `providers.${id}.forwardInstructionsFor`,
+    ),
   };
 }
 

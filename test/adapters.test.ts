@@ -84,6 +84,7 @@ describe("adapter request URL", () => {
       headers: {},
       model: { id: "anthropic/claude-sonnet-4.6" },
       slug: "openrouter/anthropic/claude-sonnet-4.6",
+      forwardInstructions: true,
     };
     const request = openaiChatAdapter().buildRequest(parsed(), provider);
     expect(request.url).toBe("https://openrouter.ai/api/v1/chat/completions");

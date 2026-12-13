@@ -69,6 +69,7 @@ export type ModelConfig = {
   contextWindow?: number;
   reasoning?: boolean;
   reasoningLevels?: ReasoningEffort[];
+  forwardInstructions?: boolean;
 };
 
 export type ProviderConfig = {
@@ -79,6 +80,8 @@ export type ProviderConfig = {
   headers?: Record<string, string>;
   models: ModelConfig[];
   defaultModel?: string;
+  forwardInstructions?: boolean;
+  forwardInstructionsFor?: string[];
 };
 
 export type ProxyConfig = {
@@ -97,6 +100,7 @@ export type ResolvedProvider = {
   headers: Record<string, string>;
   model: ModelConfig;
   slug: string;
+  forwardInstructions: boolean;
 };
 
 export type AdapterRequest = {

@@ -21,12 +21,33 @@ function resolveKey(provider: { apiKey?: string; apiKeyEnv?: string }, env: Node
   return resolveSecret(provider.apiKey, env);
 }
 
+function matchesPattern(value: string, pattern: string): boolean {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*");
+  return new RegExp(`^${escaped}$`, "i").test(value);
+}
+
+function resolveForwardInstructions(
+  provider: ProxyConfig["providers"][string],
+  model: ModelConfig,
+  slug: string,
+): boolean {
+  if (model.forwardInstructions !== undefined) return model.forwardInstructions;
+  if (provider.forwardInstructionsFor !== undefined) {
+    return provider.forwardInstructionsFor.some(
+      (pattern) => matchesPattern(model.id, pattern) || matchesPattern(slug, pattern),
+    );
+  }
+  if (provider.forwardInstructions !== undefined) return provider.forwardInstructions;
+  return true;
+}
+
 function resolved(
   providerId: string,
   provider: ProxyConfig["providers"][string],
   model: ModelConfig,
   env: NodeJS.ProcessEnv,
 ): ResolvedProvider {
+  const slug = slugFor(providerId, model.id);
   return {
     id: providerId,
     adapter: provider.adapter,
@@ -34,7 +55,8 @@ function resolved(
     apiKey: resolveKey(provider, env),
     headers: provider.headers ?? {},
     model,
-    slug: slugFor(providerId, model.id),
+    slug,
+    forwardInstructions: resolveForwardInstructions(provider, model, slug),
   };
 }
 
